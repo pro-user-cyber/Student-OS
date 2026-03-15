@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Study Assistant - Student OS</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <nav class="glass-panel" style="border-radius: 0 0 20px 20px; margin-bottom: 0;">
+        <div class="logo">Student OS</div>
+        <div class="nav-links">
+            <a href="index.html">Home</a>
+            <a href="pomodoro.html">Pomodoro</a>
+            <a href="calculator.html">Calc</a>
+            <a href="assistant.html" class="active">AI</a>
+            <a href="search.html">Search</a>
+            <a href="storage.html">Storage</a>
+        </div>
+    </nav>
+
+    <div class="container" style="max-width: 700px; margin-top: 2rem;">
+        <div class="glass-panel" style="height: 85vh; display: flex; flex-direction: column;">
+            <!-- Header -->
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1);">
+                <div>
+                    <h3 style="margin: 0;">🤖 StudyBuddy AI</h3>
+                    <p style="color: var(--accent-blue); font-size: 0.9rem; margin: 0;">Powered by Groq + Llama 3.1</p>
+                </div>
+                <div>
+                    <button class="btn btn-secondary" onclick="clearChat()" style="font-size: 0.8rem;">Clear</button>
+                    <button class="btn btn-primary" onclick="newSession()" style="font-size: 0.8rem; margin-left: 0.5rem;">New Chat</button>
+                </div>
+            </div>
+            
+            <!-- Chat Messages -->
+            <div class="chat-window" id="chat-window">
+                <div class="message ai" style="background: rgba(126, 184, 234, 0.2);">
+                    👋 Hi! I'm StudyBuddy powered by Groq AI. Ask me about homework, math, science, coding, or study tips!
+                </div>
+            </div>
+
+            <!-- Input -->
+            <div style="display: flex; gap: 10px; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.1);">
+                <input 
+                    type="text" 
+                    id="user-input" 
+                    class="search-input" 
+                    placeholder="Ask me anything... (Enter to send)"
+                    style="flex: 1; border-radius: 25px;"
+                >
+                <button class="btn btn-primary" onclick="sendMessage()">Send</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ⚠️ YOUR GROQ API KEY (Get from console.groq.com/keys)
+        process.env.GROQ_API_KEY
+        
+        const chatWindow = document.getElementById('chat-window');
+        const input = document.getElementById('user-input');
+        
+        // Load chat history from browser storage
+        let chatHistory = JSON.parse(localStorage.getItem('student_os_ai_history')) || [];
+
+        // Render chat on load
+        renderChat();
+
+        async function sendMessage() {
+            const text = input.value.trim();
+            if (!text) return;
+
+            // Add user message
+            const userMsg = addMessage(text, 'user');
+            input.value = '';
+            input.placeholder = 'AI is thinking...';
+
+            // Show typing indicator
+            const typingMsg = addMessage('⏳ AI is typing...', 'ai');
+
+            try {
+                // Use CORS proxy + Groq API
+                const response = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(
+                    `https://api.groq.com/openai/v1/chat/completions`
+                ), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${GROQ_API_KEY}`
+                    },
+                    body: JSON.stringify({
+                        model: 'llama-3.1-70b-versatile',
+                        messages: [
+                            {
+                                role: 'system',
+                                content: `You are StudyBuddy, a super helpful AI for students.
+                                
+Behaviors:
+- Answer in 2-4 sentences max
+- Focus: homework, math, science, coding, study tips
+- Be encouraging: "Great question!", "You're doing awesome!"
+- Simple explanations (no jargon)
+- Study tips: "Try Pomodoro!", "Review notes daily"
+- Never solve homework completely - guide them`
+                            },
+                            { role: 'user', content: text }
+                        ],
+                        max_tokens: 250,
+                        temperature: 0.7
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API error: ${response.status}`);
+                }
+
+                const data = await response.json();
+                const aiReply = data.choices[0].message.content.trim();
+
+                // Remove typing indicator
+                removeMessage(typingMsg.id);
+                
+                // Add AI response
+                addMessage(aiReply, 'ai');
+
+            } catch (error) {
+                console.error('AI Error:', error);
+                removeMessage(typingMsg.id);
+                addMessage('⚠️ Connection issue. Check your API key or try again!', 'ai');
+            } finally {
+                input.placeholder = 'Ask me anything...';
+                input.focus();
+            }
+        }
+
+        function addMessage(text, type) {
+            const id = Date.now() + Math.random();
+            const msg = { id, text, type, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) };
+            chatHistory.push(msg);
+            saveHistory();
+            renderChat();
+            return msg;
+        }
+
+        function removeMessage(id) {
+            chatHistory = chatHistory.filter(m => m.id !== id);
+            saveHistory();
+            renderChat();
+        }
+
+        function renderChat() {
+            chatWindow.innerHTML = '';
+            // Show last 30 messages
+            chatHistory.slice(-30).forEach(msg => {
+                const div = document.createElement('div');
+                div.className = `message ${msg.type}`;
+                div.innerHTML = `
+                    <div style="font-size: 0.8rem; opacity: 0.7; margin-bottom: 4px;">${msg.time}</div>
+                    ${msg.text}
+                `;
+                chatWindow.appendChild(div);
+            });
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        function saveHistory() {
+            localStorage.setItem('student_os_ai_history', JSON.stringify(chatHistory));
+        }
+
+        function clearChat() {
+            if (confirm('Clear all messages?')) {
+                chatHistory = [];
+                saveHistory();
+                renderChat();
+            }
+        }
+
+        function newSession() {
+            if (confirm('Start fresh chat?')) {
+                chatHistory = [];
+                saveHistory();
+                renderChat();
+            }
+        }
+
+        // Keyboard shortcuts
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Focus input
+        input.focus();
+    </script>
+</body>
+</html>
